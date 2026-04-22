@@ -1,0 +1,238 @@
+---
+- name: Configure Caddy Reverse Proxy
+  hosts: caddy
+  become: true
+  vars:
+    caddy_email: "{{ lookup('env', 'CADDY_EMAIL') | default('admin@example.com', true) }}"
+    upstream_port: "{{ lookup('env', 'UPSTREAM_PORT') | default('8080', true) }}"
+
+  tasks:
+    - name: Wait for system to be ready
+      wait_for_connection:
+        timeout: 300
+
+    - name: Wait for apt lock to be released
+      shell: while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done
+      changed_when: false
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install dependencies
+      apt:
+        name:
+          - debian-keyring
+          - debian-archive-keyring
+          - apt-transport-https
+          - curl
+        state: present
+
+    - name: Add Caddy GPG key
+      shell: |
+        curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+      args:
+        creates: /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+
+    - name: Add Caddy repository
+      apt_repository:
+        repo: "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
+        state: present
+        filename: caddy-stable
+
+    - name: Install Caddy
+      apt:
+        name: caddy
+        state: present
+        update_cache: yes
+
+    - name: Create Caddyfile for reverse proxy
+      copy:
+        content: |
+          # Caddy Reverse Proxy Configuration
+          # For production, replace :80 with your domain name for automatic HTTPS
+          # Example: example.com {
+
+          :80 {
+              # Reverse proxy to upstream service
+              reverse_proxy localhost:{{ upstream_port }} {
+                  # Health checks
+                  health_uri /
+                  health_interval 30s
+                  health_timeout 5s
+              }
+
+              # Logging
+              log {
+                  output file /var/log/caddy/access.log
+                  format json
+              }
+
+              # Security headers
+              header {
+                  X-Content-Type-Options nosniff
+                  X-Frame-Options DENY
+                  Referrer-Policy strict-origin-when-cross-origin
+              }
+          }
+
+          # Example with automatic HTTPS (uncomment and modify for production):
+          # your-domain.com {
+          #     reverse_proxy localhost:{{ upstream_port }}
+          #
+          #     tls {{ caddy_email }}
+          #
+          #     header {
+          #         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+          #         X-Content-Type-Options nosniff
+          #         X-Frame-Options DENY
+          #     }
+          # }
+        dest: /etc/caddy/Caddyfile
+        mode: '0644'
+        backup: yes
+      notify: Reload Caddy
+
+    - name: Create Caddy log directory
+      file:
+        path: /var/log/caddy
+        state: directory
+        owner: caddy
+        group: caddy
+        mode: '0755'
+
+    - name: Start and enable Caddy service
+      systemd:
+        name: caddy
+        state: started
+        enabled: yes
+
+    - name: Create web root directory
+      file:
+        path: /var/www/html
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: '0755'
+
+    - name: Create demo upstream service
+      copy:
+        content: |
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <title>Caddy Reverse Proxy Demo</title>
+            <style>
+              body { font-family: Arial, sans-serif; max-width: 800px; margin: 50px auto; padding: 20px; }
+              .success { color: #28a745; }
+              code { background: #f4f4f4; padding: 2px 6px; border-radius: 4px; }
+              .card { background: #f8f9fa; border-radius: 8px; padding: 20px; margin: 20px 0; }
+            </style>
+          </head>
+          <body>
+            <h1 class="success">Caddy Reverse Proxy Working!</h1>
+            <p>This page is served through Caddy reverse proxy.</p>
+
+            <div class="card">
+              <h2>Connection Details</h2>
+              <ul>
+                <li><strong>Server IP:</strong> <code>{{ ansible_host }}</code></li>
+                <li><strong>Upstream Port:</strong> <code>{{ upstream_port }}</code></li>
+                <li><strong>Proxy:</strong> Caddy</li>
+              </ul>
+            </div>
+
+            <div class="card">
+              <h2>Features</h2>
+              <ul>
+                <li>Automatic HTTPS with Let's Encrypt (when domain configured)</li>
+                <li>HTTP/2 and HTTP/3 support</li>
+                <li>Automatic certificate renewal</li>
+                <li>Security headers enabled</li>
+                <li>JSON access logging</li>
+              </ul>
+            </div>
+
+            <div class="card">
+              <h2>Production Setup</h2>
+              <p>To enable automatic HTTPS, edit <code>/etc/caddy/Caddyfile</code>:</p>
+              <ol>
+                <li>Point your domain's DNS A record to this server's IP</li>
+                <li>Replace <code>:80</code> with your domain name</li>
+                <li>Reload Caddy: <code>sudo systemctl reload caddy</code></li>
+              </ol>
+            </div>
+          </body>
+          </html>
+        dest: /var/www/html/index.html
+        mode: '0644'
+
+    - name: Install Python3 for demo server
+      apt:
+        name: python3
+        state: present
+
+    - name: Create systemd service for demo upstream
+      copy:
+        content: |
+          [Unit]
+          Description=Demo Upstream Service
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=www-data
+          WorkingDirectory=/var/www/html
+          ExecStart=/usr/bin/python3 -m http.server {{ upstream_port }}
+          Restart=always
+          RestartSec=5
+
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/demo-upstream.service
+        mode: '0644'
+      notify: Restart demo upstream
+
+    - name: Start and enable demo upstream service
+      systemd:
+        name: demo-upstream
+        state: started
+        enabled: yes
+        daemon_reload: yes
+
+    - name: Wait for Caddy to be ready
+      wait_for:
+        port: 80
+        delay: 3
+        timeout: 60
+
+    - name: Get Caddy version
+      shell: caddy version
+      register: caddy_version
+      changed_when: false
+
+    - name: Display connection info
+      debug:
+        msg:
+          - "Caddy is ready!"
+          - "Version: {{ caddy_version.stdout }}"
+          - "HTTP URL: http://{{ ansible_host }}"
+          - "Upstream: localhost:{{ upstream_port }}"
+          - ""
+          - "For automatic HTTPS:"
+          - "1. Point your domain to {{ ansible_host }}"
+          - "2. Edit /etc/caddy/Caddyfile"
+          - "3. Run: sudo systemctl reload caddy"
+
+  handlers:
+    - name: Reload Caddy
+      systemd:
+        name: caddy
+        state: reloaded
+
+    - name: Restart demo upstream
+      systemd:
+        name: demo-upstream
+        state: restarted
+        daemon_reload: yes
