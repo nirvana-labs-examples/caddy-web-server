@@ -217,3 +217,7 @@ terraform destroy
 - [Caddyfile Concepts](https://caddyserver.com/docs/caddyfile/concepts)
 - [Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 - [Nirvana Labs Documentation](https://docs.nirvanalabs.io)
+
+## License
+
+Apache 2.0 — see [LICENSE](LICENSE.md).
