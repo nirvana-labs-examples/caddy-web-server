@@ -15,29 +15,31 @@ Terraform & Ansible example for deploying Caddy with automatic HTTPS as a revers
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                  Nirvana VPC (10.x.x.x/24)                  │
-│                                                             │
-│  ┌─────────────────────────────────────────────────────┐   │
-│  │                  Caddy Server                        │   │
-│  │                  (Public IP)                         │   │
-│  │                                                      │   │
-│  │   Internet ──► :80/:443 ──► Caddy ──► :8080         │   │
-│  │                              │                       │   │
-│  │                              ▼                       │   │
-│  │                     ┌──────────────┐                 │   │
-│  │                     │   Upstream   │                 │   │
-│  │                     │   Service    │                 │   │
-│  │                     └──────────────┘                 │   │
-│  │                                                      │   │
-│  │   Features:                                          │   │
-│  │   • Automatic HTTPS (Let's Encrypt)                  │   │
-│  │   • HTTP/2 and HTTP/3                               │   │
-│  │   • Auto certificate renewal                         │   │
-│  │   • Security headers                                 │   │
-│  └─────────────────────────────────────────────────────┘   │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
++-------------------------------------------------------------+
+|                  Nirvana VPC (10.x.x.x/24)                  |
+|                                                             |
+| +---------------------------------------------------------+ |
+| |                                                         | |
+| |                      Caddy Server                       | |
+| |                       (Public IP)                       | |
+| |                                                         | |
+| |    Internet --> :80/:443 --> Caddy --> :8080            | |
+| |                                |                        | |
+| |                                v                        | |
+| |                       +----------------+                | |
+| |                       |    Upstream    |                | |
+| |                       |    Service     |                | |
+| |                       +----------------+                | |
+| |                                                         | |
+| |    Features:                                            | |
+| |     - Automatic HTTPS (Let's Encrypt)                   | |
+| |     - HTTP/2 and HTTP/3                                 | |
+| |     - Auto certificate renewal                          | |
+| |     - Security headers                                  | |
+| |                                                         | |
+| +---------------------------------------------------------+ |
+|                                                             |
++-------------------------------------------------------------+
 ```
 
 ## How It Works
@@ -217,3 +219,7 @@ terraform destroy
 - [Caddyfile Concepts](https://caddyserver.com/docs/caddyfile/concepts)
 - [Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 - [Nirvana Labs Documentation](https://docs.nirvanalabs.io)
+
+## License
+
+Apache 2.0 — see [LICENSE](LICENSE.md).
